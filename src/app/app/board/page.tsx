@@ -8,10 +8,10 @@ export default function BoardPage() {
       <div>
         <nav className="text-sm text-slate-500">
           <Link href="/app/dashboard" className="hover:underline">
-            Projects
+            Home
           </Link>
           <span className="mx-2">/</span>
-          <span>HYOZA Service Desk</span>
+          <span className="text-slate-700">Board</span>
         </nav>
         <div className="mt-2 flex items-center justify-between gap-4">
           <h1 className="text-2xl font-semibold text-slate-900">Board</h1>

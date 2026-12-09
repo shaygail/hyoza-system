@@ -349,11 +349,11 @@ export function TicketDetailClient({
     <div className="min-h-full">
       <nav className="flex flex-wrap items-center gap-2 text-sm text-slate-500">
         <Link href="/app/dashboard" className="hover:underline">
-          Projects
+          Home
         </Link>
         <span>/</span>
         <Link href="/app/tickets" className="hover:underline">
-          HYOZA Service Desk
+          Tickets
         </Link>
         <span>/</span>
         <span className="inline-flex items-center gap-1.5">

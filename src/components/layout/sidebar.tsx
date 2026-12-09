@@ -27,8 +27,9 @@ const SERVICE = "tickets.edit";
 
 const sections: { title?: string; items: NavItem[] }[] = [
   {
+    title: "Work",
     items: [
-      { href: "/app/dashboard", label: "Summary", icon: LayoutDashboard, permission: SERVICE },
+      { href: "/app/dashboard", label: "Home", icon: LayoutDashboard, permission: SERVICE },
       { href: "/app/board", label: "Board", icon: SquareKanban, permission: SERVICE },
       { href: "/app/queues", label: "Queues", icon: Inbox, permission: SERVICE },
       { href: "/app/tickets", label: "Tickets", icon: ListTodo, permission: SERVICE },
@@ -104,7 +105,7 @@ export function Sidebar({ permissions = [] }: { permissions?: string[] }) {
           <div className="truncate text-sm font-semibold text-slate-900">
             {financeOnly ? "HYOZA Finance" : "HYOZA Service Desk"}
           </div>
-          <div className="truncate text-xs text-slate-500">{financeOnly ? "Billing workspace" : "Service project"}</div>
+          <div className="truncate text-xs text-slate-500">{financeOnly ? "Billing" : "Service desk"}</div>
         </div>
       </div>
 
@@ -129,7 +130,7 @@ export function Sidebar({ permissions = [] }: { permissions?: string[] }) {
 
       {canAdmin && (
         <div className="border-t border-slate-200 p-2">
-          <NavLink item={{ href: "/app/admin", label: "Project settings", icon: Settings }} pathname={pathname} />
+          <NavLink item={{ href: "/app/admin", label: "Settings", icon: Settings }} pathname={pathname} />
         </div>
       )}
     </aside>

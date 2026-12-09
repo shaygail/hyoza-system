@@ -27,6 +27,7 @@ export default async function DashboardPage() {
       resolutionDueAt: t.resolutionDueAt?.toISOString() ?? null,
     })),
     recent: { length: stats.recent.length },
+    summary: stats.summary,
     myTickets: stats.myTickets.map((t) => ({
       ...t,
       updatedAt: t.updatedAt.toISOString(),

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { signOut } from "next-auth/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Bell, CircleQuestionMark, Cloud, Grip, LogOut, Plus, Search, Settings } from "lucide-react";
+import { Bell, CircleQuestionMark, Cloud, LogOut, Plus, Search, Settings } from "lucide-react";
 import { Avatar } from "@/components/ui/jira";
 
 interface Notification {
@@ -24,7 +24,6 @@ export function Header({
   permissions?: string[];
 }) {
   const isService = permissions.includes("tickets.edit");
-  const canBill = permissions.includes("billing.view");
   const router = useRouter();
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [menu, setMenu] = useState<"notifications" | "profile" | null>(null);
@@ -71,9 +70,6 @@ export function Header({
       ref={barRef}
       className="relative z-40 flex h-14 shrink-0 items-center gap-2 border-b border-slate-200 bg-white px-3"
     >
-      <button type="button" className={`${iconButton} rounded-[3px]`} aria-label="Apps">
-        <Grip className="h-5 w-5" />
-      </button>
       <Link
         href={isService ? "/app/dashboard" : "/app/finance"}
         className="flex items-center gap-1.5 rounded-[3px] px-1.5 py-1 hover:bg-[#091e420f]"
@@ -84,35 +80,15 @@ export function Header({
         <span className="text-[15px] font-semibold text-slate-600">HYOZA</span>
       </Link>
 
-      <nav className="ml-2 hidden items-center gap-0.5 md:flex">
-        {[
-          ...(isService
-            ? [
-                { href: "/app/dashboard", label: "Your work" },
-                { href: "/app/queues", label: "Queues" },
-                { href: "/app/reports", label: "Dashboards" },
-              ]
-            : []),
-          ...(canBill ? [{ href: "/app/finance", label: "Finance" }] : []),
-        ].map((item) => (
-          <Link
-            key={item.href}
-            href={item.href}
-            className="rounded-[3px] px-2.5 py-1.5 text-sm font-medium text-slate-600 hover:bg-[#091e420f]"
-          >
-            {item.label}
-          </Link>
-        ))}
-        {permissions.includes("tickets.create") && isService && (
-          <Link
-            href="/app/tickets/new"
-            className="ml-2 inline-flex h-8 items-center gap-1 rounded-[3px] bg-ourcloud-600 px-3 text-sm font-medium text-white hover:bg-ourcloud-700"
-          >
-            <Plus className="h-4 w-4" strokeWidth={2.5} />
-            Create
-          </Link>
-        )}
-      </nav>
+      {permissions.includes("tickets.create") && isService && (
+        <Link
+          href="/app/tickets/new"
+          className="ml-2 inline-flex h-8 items-center gap-1 rounded-[3px] bg-ourcloud-600 px-3 text-sm font-medium text-white hover:bg-ourcloud-700"
+        >
+          <Plus className="h-4 w-4" strokeWidth={2.5} />
+          Create
+        </Link>
+      )}
 
       <div className="ml-auto flex items-center gap-1">
         <form onSubmit={search} className={`relative hidden ${isService ? "sm:block" : ""}`}>
@@ -120,7 +96,7 @@ export function Header({
           <input
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Search"
+            placeholder="Search tickets"
             className="h-8 w-56 rounded-[3px] border border-slate-300 bg-white pl-8 pr-2 text-sm placeholder:text-slate-500 hover:bg-slate-50 focus:w-80 focus:border-ourcloud-400 focus:outline-none focus:ring-1 focus:ring-ourcloud-400 transition-[width]"
           />
         </form>

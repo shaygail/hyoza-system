@@ -30,6 +30,8 @@ interface Metadata {
 }
 
 export type QueueKpis = {
+  mine: number;
+  unassigned: number;
   open: number;
   inProgress: number;
   waiting: number;
@@ -37,10 +39,14 @@ export type QueueKpis = {
   totalOpen: number;
 };
 
-const queueTabs = [
-  { key: "my", label: "My open" },
-  { key: "unassigned", label: "Unassigned" },
-  { key: "all", label: "All" },
+const queueTabs: { key: string; label: string; count?: keyof QueueKpis; danger?: boolean }[] = [
+  { key: "my", label: "Mine", count: "mine" },
+  { key: "unassigned", label: "Unassigned", count: "unassigned" },
+  { key: "open", label: "Open", count: "open" },
+  { key: "in_progress", label: "In progress", count: "inProgress" },
+  { key: "waiting", label: "Waiting", count: "waiting" },
+  { key: "breaching", label: "SLA breached", count: "slaBreaching", danger: true },
+  { key: "all", label: "All open", count: "totalOpen" },
   { key: "resolved", label: "Resolved" },
 ];
 
@@ -55,16 +61,18 @@ function slaLabel(dueAt: string | null | undefined, statusCategory?: string) {
 
 export function TicketSearch({
   initialView = "all",
+  initialTickets = [],
   kpis,
 }: {
   initialView?: string;
+  initialTickets?: Ticket[];
   kpis: QueueKpis;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const view = searchParams.get("view") ?? initialView;
   const [q, setQ] = useState(searchParams.get("q") ?? "");
-  const [tickets, setTickets] = useState<Ticket[]>([]);
+  const [tickets, setTickets] = useState<Ticket[]>(initialTickets);
   const [metadata, setMetadata] = useState<Metadata | null>(null);
   const [showFilters, setShowFilters] = useState(false);
   const [filters, setFilters] = useState({
@@ -105,27 +113,14 @@ export function TicketSearch({
     void loadTickets();
   }, [loadTickets]);
 
-  function setView(next: string) {
-    router.push(`/app/tickets?view=${next}`);
-  }
-
-  const stats = [
-    { label: "Open", value: kpis.open },
-    { label: "In progress", value: kpis.inProgress },
-    { label: "Waiting", value: kpis.waiting },
-    { label: "Breaching SLA", value: kpis.slaBreaching, danger: kpis.slaBreaching > 0 },
-  ];
-
   return (
     <div className="flex min-h-full flex-col">
       <nav className="text-sm text-slate-500">
         <Link href="/app/dashboard" className="hover:underline">
-          Projects
+          Home
         </Link>
         <span className="mx-2">/</span>
-        <Link href="/app/dashboard" className="hover:underline">
-          HYOZA Service Desk
-        </Link>
+        <span className="text-slate-700">Tickets</span>
       </nav>
       <div className="mt-2 flex flex-wrap items-center justify-between gap-4">
         <h1 className="text-2xl font-semibold text-slate-900">Tickets</h1>
@@ -136,17 +131,9 @@ export function TicketSearch({
         </div>
       </div>
 
-      <div className="mt-1 flex flex-wrap gap-x-5 gap-y-1 text-sm text-slate-500">
-        <span>{kpis.totalOpen} open in project</span>
-        {stats.map((s) => (
-          <span key={s.label}>
-            {s.label}{" "}
-            <span className={`font-semibold ${s.danger ? "text-[#c9372c]" : "text-slate-900"}`}>
-              {s.value}
-            </span>
-          </span>
-        ))}
-      </div>
+      <p className="mt-1 text-sm text-slate-500">
+        {kpis.totalOpen} open tickets
+      </p>
 
       <div className="mt-5 flex flex-wrap items-center gap-2">
         <div className="relative">
@@ -155,26 +142,36 @@ export function TicketSearch({
             value={q}
             onChange={(e) => setQ(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && void loadTickets()}
-            placeholder="Search tickets"
+            placeholder="Search all tickets"
             className="h-8 w-60 pl-8"
           />
         </div>
-        <div className="flex rounded-[3px] bg-[#091e420f] p-0.5">
+        <div className="flex flex-wrap gap-1.5">
           {queueTabs.map((tab) => {
-            const active = view === tab.key;
+            const searching =
+              Boolean(q) || Boolean(filters.priorityId || filters.assigneeId || filters.organisationId);
+            const active = !searching && view === tab.key;
+            const count = tab.count ? kpis[tab.count] : undefined;
+            const alert = tab.danger && (count ?? 0) > 0;
             return (
-              <button
+              <Link
                 key={tab.key}
-                type="button"
-                onClick={() => setView(tab.key)}
-                className={`h-7 rounded-[3px] px-2.5 text-sm font-medium transition-colors ${
+                href={`/app/tickets?view=${tab.key}`}
+                className={`inline-flex h-8 items-center gap-1.5 rounded-[3px] px-2.5 text-sm font-medium transition-colors ${
                   active
-                    ? "bg-white text-ourcloud-700 shadow-card"
-                    : "text-slate-600 hover:bg-[#091e420f]"
+                    ? alert
+                      ? "bg-[#ffecec] text-[#ae2e24] ring-1 ring-[#c9372c]"
+                      : "bg-white text-ourcloud-700 shadow-card ring-1 ring-ourcloud-400"
+                    : alert
+                      ? "bg-[#fff7f7] text-[#ae2e24] hover:bg-[#ffecec]"
+                      : "bg-[#091e420f] text-slate-600 hover:bg-[#091e4224]"
                 }`}
               >
                 {tab.label}
-              </button>
+                {count != null && (
+                  <span className={`text-xs font-semibold ${active || alert ? "" : "text-slate-500"}`}>{count}</span>
+                )}
+              </Link>
             );
           })}
         </div>
@@ -255,13 +252,13 @@ export function TicketSearch({
           <thead>
             <tr className="border-b-2 border-slate-200 text-left text-xs font-semibold text-slate-500">
               <th className="w-10 px-2 py-2">Type</th>
-              <th className="w-28 px-2 py-2">Key</th>
-              <th className="px-2 py-2">Summary</th>
+              <th className="w-28 px-2 py-2">Ticket</th>
+              <th className="px-2 py-2">Subject</th>
               <th className="px-2 py-2">Customer</th>
               <th className="px-2 py-2">Assignee</th>
               <th className="w-28 px-2 py-2">Priority</th>
               <th className="w-40 px-2 py-2">Status</th>
-              <th className="w-28 px-2 py-2">Time to resolution</th>
+              <th className="w-28 px-2 py-2">Due</th>
             </tr>
           </thead>
           <tbody>

@@ -28,8 +28,8 @@ export function AdminNav() {
   return (
     <div className="space-y-4">
       <PageHeader
-        title="Project settings"
-        breadcrumbs={current ? [{ label: "Project settings", href: "/app/admin" }, { label: current.label }] : []}
+        title="Settings"
+        breadcrumbs={current ? [{ label: "Settings", href: "/app/admin" }, { label: current.label }] : []}
       />
       <nav className="flex gap-1 overflow-x-auto border-b-2 border-slate-200 text-sm">
         {tabs.map((tab) => {

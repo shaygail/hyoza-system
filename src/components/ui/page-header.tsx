@@ -3,28 +3,23 @@ import { cn } from "@/lib/utils";
 
 type Crumb = { label: string; href?: string };
 
-const PROJECT_CRUMBS: Crumb[] = [
-  { label: "Projects", href: "/app/dashboard" },
-  { label: "HYOZA Service Desk", href: "/app/dashboard" },
-];
-
-/** Jira page header: breadcrumbs, title, optional description and actions. */
+/** Page title with an optional breadcrumb trail. */
 export function PageHeader({
   title,
   description,
   actions,
   breadcrumbs = [],
-  projectCrumbs = true,
   className,
 }: {
   title: React.ReactNode;
   description?: React.ReactNode;
   actions?: React.ReactNode;
   breadcrumbs?: Crumb[];
+  /** Kept so existing pages compile; crumbs are only what each page passes. */
   projectCrumbs?: boolean;
   className?: string;
 }) {
-  const crumbs = [...(projectCrumbs ? PROJECT_CRUMBS : []), ...breadcrumbs];
+  const crumbs = breadcrumbs;
   return (
     <div className={cn("space-y-2", className)}>
       {crumbs.length > 0 && (

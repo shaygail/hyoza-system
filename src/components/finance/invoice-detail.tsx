@@ -143,7 +143,7 @@ export function InvoiceDetailClient({
               <Button
                 onClick={() => post("/api/v1/xero", { action: "pushInvoice", invoiceId: invoice.id })}
                 disabled={busy || !xeroConnected}
-                title={xeroConnected ? undefined : "Connect Xero in Project settings → Xero first"}
+                title={xeroConnected ? undefined : "Connect Xero in Settings → Xero first"}
               >
                 <Send className="mr-1.5 h-4 w-4" />
                 Send to Xero
@@ -168,7 +168,7 @@ export function InvoiceDetailClient({
       {error && <p className="rounded-[3px] bg-[#ffecec] px-3 py-2 text-sm text-[#ae2e24]">{error}</p>}
       {canEdit && invoice.status === "approved" && !invoice.xeroInvoiceId && !xeroConnected && (
         <p className="rounded-[3px] bg-[#fff7d6] px-3 py-2 text-sm text-[#7f5f01]">
-          Xero isn&apos;t connected yet. Download the CSV, or connect Xero under Project settings → Xero.
+          Xero isn&apos;t connected yet. Download the CSV, or connect Xero under Settings → Xero.
         </p>
       )}
 
