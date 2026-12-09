@@ -13,7 +13,15 @@ export async function generateTicketNumber(tenantId: string): Promise<string> {
   return `OCSD-${sequence.nextVal}`;
 }
 
-export type TicketView = "all" | "my" | "unassigned" | "open" | "in_progress" | "waiting" | "resolved";
+export type TicketView =
+  | "all"
+  | "my"
+  | "unassigned"
+  | "open"
+  | "in_progress"
+  | "waiting"
+  | "breaching"
+  | "resolved";
 
 export async function listTickets(
   tenantId: string,
@@ -32,18 +40,27 @@ export async function listTickets(
   switch (view) {
     case "my":
       where.assigneeId = userId;
+      where.status = { category: { in: ["open", "waiting"] } };
       break;
     case "unassigned":
       where.assigneeId = null;
+      where.status = { category: { in: ["open", "waiting"] } };
       break;
     case "open":
-      where.status = { category: "open" };
+      where.status = { code: "open" };
       break;
     case "in_progress":
       where.status = { code: "in_progress" };
       break;
     case "waiting":
       where.status = { category: "waiting" };
+      break;
+    case "breaching":
+      where.status = { category: { in: ["open", "waiting"] } };
+      where.resolutionDueAt = { lt: new Date() };
+      break;
+    case "all":
+      where.status = { category: { in: ["open", "waiting"] } };
       break;
     case "resolved":
       where.status = { category: { in: ["resolved", "closed"] } };
@@ -403,14 +420,20 @@ export async function getAvailableTransitions(ticketId: string) {
 
 export async function getDashboardStats(tenantId: string, userId: string) {
   const { getSlaAtRiskTickets } = await import("@/domain/sla");
+  const { getUserSecurityLevel } = await import("@/domain/security");
+  const level = await getUserSecurityLevel(userId);
+  const visible = () => ({ minSecurityLevel: { lte: level } });
+  const active = () => ({ category: { in: ["open", "waiting"] as ("open" | "waiting")[] } });
+  const now = new Date();
 
-  const [myOpen, unassigned, recent, slaAtRisk] = await Promise.all([
+  const [myOpen, unassigned, breached, resolved, recent, slaAtRisk, statuses, grouped] = await Promise.all([
     prisma.ticket.count({
       where: {
         tenantId,
         assigneeId: userId,
         deletedAt: null,
-        status: { category: "open" },
+        status: active(),
+        ...visible(),
       },
     }),
     prisma.ticket.count({
@@ -418,29 +441,80 @@ export async function getDashboardStats(tenantId: string, userId: string) {
         tenantId,
         assigneeId: null,
         deletedAt: null,
-        status: { category: { in: ["open", "waiting"] } },
+        status: active(),
+        ...visible(),
+      },
+    }),
+    prisma.ticket.count({
+      where: {
+        tenantId,
+        deletedAt: null,
+        status: active(),
+        resolutionDueAt: { lt: now },
+        ...visible(),
+      },
+    }),
+    prisma.ticket.count({
+      where: {
+        tenantId,
+        deletedAt: null,
+        status: { category: { in: ["resolved", "closed"] } },
+        ...visible(),
       },
     }),
     prisma.ticket.findMany({
-      where: { tenantId, deletedAt: null },
+      where: { tenantId, deletedAt: null, ...visible() },
       include: { organisation: true, status: true, priority: true, assignee: true },
       orderBy: { updatedAt: "desc" },
       take: 10,
     }),
     getSlaAtRiskTickets(tenantId),
+    prisma.workflowStatus.findMany({
+      where: { workflow: { tenantId, isDefault: true }, category: { in: ["open", "waiting"] } },
+      orderBy: { sortOrder: "asc" },
+    }),
+    prisma.ticket.groupBy({
+      by: ["statusId"],
+      where: { tenantId, deletedAt: null, status: active(), ...visible() },
+      _count: { _all: true },
+    }),
   ]);
+
+  const countByStatus = new Map(grouped.map((row) => [row.statusId, row._count._all]));
+  const byStatus = statuses.map((status) => ({
+    id: status.id,
+    name: status.name,
+    code: status.code,
+    category: status.category,
+    color: status.color,
+    count: countByStatus.get(status.id) ?? 0,
+  }));
 
   const myTicketsList = await prisma.ticket.findMany({
     where: {
       tenantId,
       assigneeId: userId,
       deletedAt: null,
-      status: { category: "open" },
+      status: active(),
+      ...visible(),
     },
     include: { organisation: true, status: true, priority: true },
     orderBy: { updatedAt: "desc" },
     take: 10,
   });
 
-  return { myOpen, unassigned, recent, myTickets: myTicketsList, slaAtRisk };
+  return {
+    myOpen,
+    unassigned,
+    recent,
+    myTickets: myTicketsList,
+    slaAtRisk,
+    summary: {
+      byStatus,
+      allOpen: byStatus.reduce((sum, status) => sum + status.count, 0),
+      unassigned,
+      breached,
+      resolved,
+    },
+  };
 }

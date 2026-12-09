@@ -1,7 +1,65 @@
 import { prisma } from "@/lib/prisma";
 
-export type ContractType = "block_hours" | "retainer" | "tm";
+/** Aligns with BMS contract types + existing HYOZA names. */
+export type ContractType =
+  | "block_hours"
+  | "retainer"
+  | "tm"
+  | "recurring_services"
+  | "fixed_price";
+
 export type ContractStatus = "draft" | "active" | "paused" | "expired" | "cancelled";
+export type BillingCycle = "weekly" | "monthly" | "quarterly" | "yearly" | "contract_length";
+export type IssueInvoiceOn = "beginning" | "end";
+
+export type ContractLineInput = {
+  billingProductId?: string | null;
+  name: string;
+  description?: string | null;
+  quantity?: number;
+  unitCost?: number;
+  unitPrice: number;
+  sortOrder?: number;
+  effectiveDate?: string;
+  endDate?: string | null;
+  isActive?: boolean;
+  externalId?: string | null;
+};
+
+const contractIncludes = {
+  organisation: { select: { id: true, name: true, accountCode: true, externalId: true } },
+  rateCard: { include: { lines: { include: { workType: true } } } },
+  slaPolicy: true,
+  lines: {
+    where: { isActive: true },
+    orderBy: { sortOrder: "asc" as const },
+    include: { billingProduct: true },
+  },
+  allowances: { orderBy: { periodStart: "desc" as const }, take: 3 },
+};
+
+function lineTotal(quantity: number, unitPrice: number) {
+  return Math.round(quantity * unitPrice * 100) / 100;
+}
+
+function mapLineCreate(l: ContractLineInput) {
+  const quantity = l.quantity ?? 1;
+  const unitPrice = l.unitPrice;
+  return {
+    billingProductId: l.billingProductId ?? null,
+    name: l.name,
+    description: l.description ?? null,
+    quantity,
+    unitCost: l.unitCost ?? 0,
+    unitPrice,
+    lineTotal: lineTotal(quantity, unitPrice),
+    sortOrder: l.sortOrder ?? 0,
+    effectiveDate: l.effectiveDate ? new Date(l.effectiveDate) : new Date(),
+    endDate: l.endDate ? new Date(l.endDate) : null,
+    isActive: l.isActive ?? true,
+    externalId: l.externalId ?? null,
+  };
+}
 
 export async function listContracts(tenantId: string, filters?: { organisationId?: string; status?: string }) {
   return prisma.contract.findMany({
@@ -10,11 +68,7 @@ export async function listContracts(tenantId: string, filters?: { organisationId
       ...(filters?.organisationId ? { organisationId: filters.organisationId } : {}),
       ...(filters?.status ? { status: filters.status } : {}),
     },
-    include: {
-      organisation: { select: { id: true, name: true, accountCode: true } },
-      rateCard: { include: { lines: { include: { workType: true } } } },
-      allowances: { orderBy: { periodStart: "desc" }, take: 3 },
-    },
+    include: contractIncludes,
     orderBy: { createdAt: "desc" },
   });
 }
@@ -23,8 +77,7 @@ export async function getContract(tenantId: string, id: string) {
   return prisma.contract.findFirst({
     where: { id, tenantId },
     include: {
-      organisation: true,
-      rateCard: { include: { lines: { include: { workType: true } } } },
+      ...contractIncludes,
       allowances: { orderBy: { periodStart: "desc" } },
       billingPeriods: { orderBy: { startDate: "desc" }, take: 6 },
     },
@@ -41,8 +94,9 @@ export async function getActiveContractForOrganisation(tenantId: string, organis
     },
     include: {
       rateCard: { include: { lines: { include: { workType: true } } } },
+      lines: { where: { isActive: true }, orderBy: { sortOrder: "asc" }, include: { billingProduct: true } },
     },
-    orderBy: { createdAt: "desc" },
+    orderBy: [{ isDefaultForServiceDesk: "desc" }, { createdAt: "desc" }],
   });
 }
 
@@ -66,7 +120,7 @@ export async function getContractUsage(tenantId: string, contractId: string, mon
   });
 
   const usedMinutes = entries.reduce((sum, e) => sum + e.durationMinutes, 0);
-  const allowance = contract.monthlyMinutes ?? null;
+  const allowance = contract.includedSupportMinutes ?? contract.monthlyMinutes ?? null;
 
   return {
     contract,
@@ -89,16 +143,30 @@ export async function createContract(
     currency?: string;
     notes?: string;
     monthlyMinutes?: number;
+    includedSupportMinutes?: number;
     retainerAmount?: number;
     overageHourlyRate?: number;
     rateCardId?: string;
+    slaPolicyId?: string;
     responseMinutes?: number;
     resolutionMinutes?: number;
     startDate?: string;
     endDate?: string;
     minSecurityLevel?: number;
+    contractNumber?: string;
+    externalId?: string;
+    referenceNumber?: string;
+    billingCycle?: BillingCycle;
+    issueInvoiceOn?: IssueInvoiceOn;
+    isDefaultForServiceDesk?: boolean;
+    isTaxable?: boolean;
+    lines?: ContractLineInput[];
   }
 ) {
+  const lines = data.lines?.map(mapLineCreate) ?? [];
+  const billingPrice =
+    lines.length > 0 ? Math.round(lines.reduce((s, l) => s + l.lineTotal, 0) * 100) / 100 : data.retainerAmount ?? null;
+
   return prisma.contract.create({
     data: {
       tenantId,
@@ -109,16 +177,27 @@ export async function createContract(
       currency: data.currency ?? "NZD",
       notes: data.notes,
       monthlyMinutes: data.monthlyMinutes,
+      includedSupportMinutes: data.includedSupportMinutes,
       retainerAmount: data.retainerAmount,
       overageHourlyRate: data.overageHourlyRate,
+      billingPrice,
       rateCardId: data.rateCardId,
+      slaPolicyId: data.slaPolicyId,
       responseMinutes: data.responseMinutes,
       resolutionMinutes: data.resolutionMinutes,
       minSecurityLevel: data.minSecurityLevel ?? 1,
       startDate: data.startDate ? new Date(data.startDate) : new Date(),
       endDate: data.endDate ? new Date(data.endDate) : null,
+      contractNumber: data.contractNumber,
+      externalId: data.externalId,
+      referenceNumber: data.referenceNumber,
+      billingCycle: data.billingCycle ?? "monthly",
+      issueInvoiceOn: data.issueInvoiceOn ?? "end",
+      isDefaultForServiceDesk: data.isDefaultForServiceDesk ?? false,
+      isTaxable: data.isTaxable ?? true,
+      lines: lines.length ? { create: lines } : undefined,
     },
-    include: { organisation: true, rateCard: true },
+    include: contractIncludes,
   });
 }
 
@@ -132,14 +211,23 @@ export async function updateContract(
     currency: string;
     notes: string | null;
     monthlyMinutes: number | null;
+    includedSupportMinutes: number | null;
     retainerAmount: number | null;
     overageHourlyRate: number | null;
     rateCardId: string | null;
+    slaPolicyId: string | null;
     responseMinutes: number | null;
     resolutionMinutes: number | null;
     startDate: string;
     endDate: string | null;
     minSecurityLevel: number;
+    contractNumber: string | null;
+    referenceNumber: string | null;
+    billingCycle: BillingCycle;
+    issueInvoiceOn: IssueInvoiceOn;
+    isDefaultForServiceDesk: boolean;
+    isTaxable: boolean;
+    billingPrice: number | null;
   }>
 ) {
   const existing = await prisma.contract.findFirst({ where: { id, tenantId } });
@@ -154,16 +242,103 @@ export async function updateContract(
       ...(data.currency !== undefined ? { currency: data.currency } : {}),
       ...(data.notes !== undefined ? { notes: data.notes } : {}),
       ...(data.monthlyMinutes !== undefined ? { monthlyMinutes: data.monthlyMinutes } : {}),
+      ...(data.includedSupportMinutes !== undefined
+        ? { includedSupportMinutes: data.includedSupportMinutes }
+        : {}),
       ...(data.retainerAmount !== undefined ? { retainerAmount: data.retainerAmount } : {}),
       ...(data.overageHourlyRate !== undefined ? { overageHourlyRate: data.overageHourlyRate } : {}),
       ...(data.rateCardId !== undefined ? { rateCardId: data.rateCardId } : {}),
+      ...(data.slaPolicyId !== undefined ? { slaPolicyId: data.slaPolicyId } : {}),
       ...(data.responseMinutes !== undefined ? { responseMinutes: data.responseMinutes } : {}),
       ...(data.resolutionMinutes !== undefined ? { resolutionMinutes: data.resolutionMinutes } : {}),
       ...(data.minSecurityLevel !== undefined ? { minSecurityLevel: data.minSecurityLevel } : {}),
       ...(data.startDate !== undefined ? { startDate: new Date(data.startDate) } : {}),
       ...(data.endDate !== undefined ? { endDate: data.endDate ? new Date(data.endDate) : null } : {}),
+      ...(data.contractNumber !== undefined ? { contractNumber: data.contractNumber } : {}),
+      ...(data.referenceNumber !== undefined ? { referenceNumber: data.referenceNumber } : {}),
+      ...(data.billingCycle !== undefined ? { billingCycle: data.billingCycle } : {}),
+      ...(data.issueInvoiceOn !== undefined ? { issueInvoiceOn: data.issueInvoiceOn } : {}),
+      ...(data.isDefaultForServiceDesk !== undefined
+        ? { isDefaultForServiceDesk: data.isDefaultForServiceDesk }
+        : {}),
+      ...(data.isTaxable !== undefined ? { isTaxable: data.isTaxable } : {}),
+      ...(data.billingPrice !== undefined ? { billingPrice: data.billingPrice } : {}),
     },
-    include: { organisation: true, rateCard: true },
+    include: contractIncludes,
+  });
+}
+
+export async function replaceContractLines(tenantId: string, contractId: string, lines: ContractLineInput[]) {
+  const contract = await prisma.contract.findFirst({ where: { id: contractId, tenantId } });
+  if (!contract) throw new Error("Contract not found");
+
+  const mapped = lines.map(mapLineCreate);
+  const billingPrice = Math.round(mapped.reduce((s, l) => s + l.lineTotal, 0) * 100) / 100;
+
+  await prisma.$transaction([
+    prisma.contractLine.deleteMany({ where: { contractId } }),
+    prisma.contract.update({
+      where: { id: contractId },
+      data: {
+        billingPrice,
+        lines: { create: mapped },
+      },
+    }),
+  ]);
+
+  return getContract(tenantId, contractId);
+}
+
+export async function listBillingProducts(tenantId: string) {
+  return prisma.billingProduct.findMany({
+    where: { tenantId, isActive: true },
+    orderBy: { name: "asc" },
+  });
+}
+
+export async function upsertBillingProduct(
+  tenantId: string,
+  data: {
+    name: string;
+    code?: string | null;
+    description?: string | null;
+    productType?: string;
+    defaultUnitCost?: number;
+    defaultUnitPrice?: number;
+    externalId?: string | null;
+  }
+) {
+  if (data.externalId) {
+    const existing = await prisma.billingProduct.findFirst({
+      where: { tenantId, externalId: data.externalId },
+    });
+    if (existing) {
+      return prisma.billingProduct.update({
+        where: { id: existing.id },
+        data: {
+          name: data.name,
+          code: data.code ?? existing.code,
+          description: data.description ?? existing.description,
+          productType: data.productType ?? existing.productType,
+          defaultUnitCost: data.defaultUnitCost ?? existing.defaultUnitCost,
+          defaultUnitPrice: data.defaultUnitPrice ?? existing.defaultUnitPrice,
+          isActive: true,
+        },
+      });
+    }
+  }
+
+  return prisma.billingProduct.create({
+    data: {
+      tenantId,
+      name: data.name,
+      code: data.code ?? null,
+      description: data.description ?? null,
+      productType: data.productType ?? "service",
+      defaultUnitCost: data.defaultUnitCost ?? 0,
+      defaultUnitPrice: data.defaultUnitPrice ?? 0,
+      externalId: data.externalId ?? null,
+    },
   });
 }
 

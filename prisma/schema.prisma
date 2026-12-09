@@ -35,6 +35,7 @@ model Tenant {
   kbArticles        KbArticle[]
   contracts         Contract[]
   rateCards         RateCard[]
+  billingProducts   BillingProduct[]
   customFields      CustomFieldDefinition[]
   emailMailboxes    EmailMailbox[]
   billingPeriods    BillingPeriod[]
@@ -42,6 +43,9 @@ model Tenant {
   xeroConnection    XeroConnection?
   browseSchemes     BrowseScheme[]
   securityAudits    SecurityAuditLog[]
+  crmSites          CrmSite[]
+  crmOpportunities  CrmOpportunity[]
+  crmActivities     CrmActivity[]
 }
 
 model TicketSequence {
@@ -80,6 +84,9 @@ model User {
   kbArticles          KbArticle[]
   ticketWatchers      TicketWatcher[] @relation("TicketWatcherUser")
   taggedWatchers      TicketWatcher[] @relation("TicketWatcherTagger")
+  managedOrganisations Organisation[] @relation("OrgAccountManager")
+  ownedOpportunities   CrmOpportunity[] @relation("OpportunityOwner")
+  ownedActivities      CrmActivity[]    @relation("ActivityOwner")
 
   @@unique([tenantId, email])
   @@index([tenantId])
@@ -156,34 +163,49 @@ model TeamMember {
 }
 
 model Organisation {
-  id              String   @id @default(cuid())
-  tenantId        String
-  name            String
-  accountCode     String?
-  status          String   @default("active")
-  phone           String?
-  email           String?
-  address         String?
-  notes           String?
-  taxId           String?
-  billingEmail    String?
-  paymentTerms    String?
-  xeroContactId   String?
-  minSecurityLevel Int     @default(1)
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  id                   String   @id @default(cuid())
+  tenantId             String
+  name                 String
+  accountCode          String?
+  /// BMS / external system account id for migration mapping
+  externalId           String?
+  /// Customer | Former Customer | Prospect | Supplier | Supplier and Customer
+  accountType          String   @default("customer")
+  parentOrganisationId String?
+  accountManagerId     String?
+  status               String   @default("active")
+  phone                String?
+  email                String?
+  address              String?
+  notes                String?
+  taxId                String?
+  billingEmail         String?
+  paymentTerms         String?
+  xeroContactId        String?
+  minSecurityLevel     Int      @default(1)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
 
-  tenant         Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  contacts       Contact[]
-  tickets        Ticket[]
-  assets         Asset[]
-  timeEntries    TimeEntry[]
-  contracts      Contract[]
-  billingPeriods BillingPeriod[]
-  invoices       Invoice[]
-  emailMailboxes EmailMailbox[]
+  tenant             Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  parentOrganisation Organisation?   @relation("OrgHierarchy", fields: [parentOrganisationId], references: [id])
+  childOrganisations Organisation[]  @relation("OrgHierarchy")
+  accountManager     User?           @relation("OrgAccountManager", fields: [accountManagerId], references: [id])
+  contacts           Contact[]
+  sites              CrmSite[]
+  opportunities      CrmOpportunity[]
+  activities         CrmActivity[]
+  tickets            Ticket[]
+  assets             Asset[]
+  timeEntries        TimeEntry[]
+  contracts          Contract[]
+  billingPeriods     BillingPeriod[]
+  invoices           Invoice[]
+  emailMailboxes     EmailMailbox[]
 
+  @@unique([tenantId, externalId])
   @@index([tenantId])
+  @@index([accountCode])
+  @@index([parentOrganisationId])
 }
 
 model Contact {
@@ -203,9 +225,92 @@ model Contact {
   user         User?
   tickets      Ticket[]
   ticketComments TicketComment[]
+  opportunities  CrmOpportunity[]
+  activities     CrmActivity[]
 
   @@unique([tenantId, email])
   @@index([organisationId])
+}
+
+/// Physical / service location under an account (BMS Sites).
+model CrmSite {
+  id             String   @id @default(cuid())
+  tenantId       String
+  organisationId String
+  name           String
+  address        String?
+  city           String?
+  region         String?
+  postcode       String?
+  notes          String?
+  isPrimary      Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  tenant       Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([organisationId])
+}
+
+/// Sales pipeline opportunity (BMS Opportunities).
+model CrmOpportunity {
+  id               String    @id @default(cuid())
+  tenantId         String
+  organisationId   String
+  contactId        String?
+  ownerId          String?
+  name             String
+  /// lead | qualified | proposal | negotiation | won | lost
+  stage            String    @default("lead")
+  amount           Float     @default(0)
+  currency         String    @default("NZD")
+  probability      Int       @default(10)
+  expectedCloseAt  DateTime?
+  notes            String?
+  externalId       String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  tenant       Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  organisation Organisation  @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  contact      Contact?      @relation(fields: [contactId], references: [id])
+  owner        User?         @relation("OpportunityOwner", fields: [ownerId], references: [id])
+  activities   CrmActivity[]
+
+  @@unique([tenantId, externalId])
+  @@index([tenantId, stage])
+  @@index([organisationId])
+}
+
+/// CRM activity / follow-up (call, email, meeting, task, note).
+model CrmActivity {
+  id             String    @id @default(cuid())
+  tenantId       String
+  organisationId String?
+  contactId      String?
+  opportunityId  String?
+  ownerId        String?
+  /// call | email | meeting | task | note
+  activityType   String    @default("task")
+  subject        String
+  body           String?
+  dueAt          DateTime?
+  completedAt    DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  tenant       Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  organisation Organisation?   @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  contact      Contact?        @relation(fields: [contactId], references: [id])
+  opportunity  CrmOpportunity? @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+  owner        User?           @relation("ActivityOwner", fields: [ownerId], references: [id])
+
+  @@index([tenantId])
+  @@index([organisationId])
+  @@index([opportunityId])
+  @@index([dueAt])
 }
 
 model Workflow {
@@ -452,6 +557,7 @@ model SlaPolicy {
   priority         Priority          @relation(fields: [priorityId], references: [id])
   businessCalendar BusinessCalendar? @relation(fields: [businessCalendarId], references: [id])
   tickets          Ticket[]
+  contracts        Contract[]
 
   @@index([tenantId])
 }
@@ -523,38 +629,114 @@ model KbArticle {
   @@index([tenantId, status])
 }
 
+/// Contract types map from BMS:
+/// recurring_services | retainer (by amount) | block_hours (retainer by hours) | tm | fixed_price
 model Contract {
-  id                String    @id @default(cuid())
-  tenantId          String
-  organisationId    String
-  rateCardId        String?
-  name              String
-  contractType      String    @default("block_hours")
-  status            String    @default("draft")
-  currency          String    @default("NZD")
-  notes             String?
-  monthlyMinutes    Int?
-  retainerAmount    Float?
-  overageHourlyRate Float?
-  responseMinutes   Int?
-  resolutionMinutes Int?
-  minSecurityLevel  Int       @default(1)
-  startDate         DateTime  @default(now())
-  endDate           DateTime?
-  createdAt         DateTime  @default(now())
-  updatedAt         DateTime  @updatedAt
+  id                      String    @id @default(cuid())
+  tenantId                String
+  organisationId          String
+  rateCardId              String?
+  slaPolicyId             String?
+  /// Human-readable number e.g. Cont_836
+  contractNumber          String?
+  /// BMS numeric contract id for migration
+  externalId              String?
+  name                    String
+  contractType            String    @default("block_hours")
+  status                  String    @default("draft")
+  currency                String    @default("NZD")
+  notes                   String?
+  referenceNumber         String?
+  /// weekly | monthly | quarterly | yearly | contract_length
+  billingCycle            String    @default("monthly")
+  /// beginning | end
+  issueInvoiceOn          String    @default("end")
+  isDefaultForServiceDesk Boolean   @default(false)
+  isTaxable               Boolean   @default(true)
+  monthlyMinutes          Int?
+  /// Included support minutes from BMS SLA variants (1/2/4 free hours)
+  includedSupportMinutes  Int?
+  retainerAmount          Float?
+  overageHourlyRate       Float?
+  /// Rollup of active contract lines (BMS Contract Billing Price)
+  billingPrice            Float?
+  responseMinutes         Int?
+  resolutionMinutes       Int?
+  minSecurityLevel        Int       @default(1)
+  startDate               DateTime  @default(now())
+  endDate                 DateTime?
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
 
-  tenant         Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  organisation   Organisation    @relation(fields: [organisationId], references: [id], onDelete: Cascade)
-  rateCard       RateCard?       @relation(fields: [rateCardId], references: [id])
+  tenant         Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  organisation   Organisation        @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  rateCard       RateCard?           @relation(fields: [rateCardId], references: [id])
+  slaPolicy      SlaPolicy?          @relation(fields: [slaPolicyId], references: [id])
+  lines          ContractLine[]
   allowances     ContractAllowance[]
   timeEntries    TimeEntry[]
   billingPeriods BillingPeriod[]
   invoices       Invoice[]
 
+  @@unique([tenantId, contractNumber])
+  @@unique([tenantId, externalId])
   @@index([tenantId])
   @@index([organisationId])
   @@index([status])
+  @@index([contractType])
+}
+
+/// Catalog of billable services/products (BMS Inventory / Services).
+model BillingProduct {
+  id           String   @id @default(cuid())
+  tenantId     String
+  code         String?
+  name         String
+  description  String?
+  /// service | license | domain | hardware | other
+  productType  String   @default("service")
+  defaultUnitCost  Float @default(0)
+  defaultUnitPrice Float @default(0)
+  isActive     Boolean  @default(true)
+  externalId   String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  tenant Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  lines  ContractLine[]
+
+  @@unique([tenantId, code])
+  @@unique([tenantId, externalId])
+  @@index([tenantId])
+  @@index([productType])
+}
+
+/// BMS-style recurring / contract service lines (qty × unit price).
+model ContractLine {
+  id              String    @id @default(cuid())
+  contractId      String
+  billingProductId String?
+  /// Snapshot name when product is renamed or ad-hoc
+  name            String
+  description     String?
+  quantity        Float     @default(1)
+  unitCost        Float     @default(0)
+  unitPrice       Float     @default(0)
+  lineTotal       Float     @default(0)
+  sortOrder       Int       @default(0)
+  effectiveDate   DateTime  @default(now())
+  endDate         DateTime?
+  isActive        Boolean   @default(true)
+  externalId      String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  contract       Contract        @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  billingProduct BillingProduct? @relation(fields: [billingProductId], references: [id])
+
+  @@index([contractId])
+  @@index([billingProductId])
+  @@index([isActive])
 }
 
 model ContractAllowance {
@@ -655,17 +837,20 @@ model Invoice {
 }
 
 model InvoiceLine {
-  id          String  @id @default(cuid())
-  invoiceId   String
-  description String
-  quantity    Float   @default(1)
-  unitAmount  Float
-  lineTotal   Float
-  lineType    String  @default("time")
+  id             String  @id @default(cuid())
+  invoiceId      String
+  contractLineId String?
+  description    String
+  quantity       Float   @default(1)
+  unitAmount     Float
+  lineTotal      Float
+  /// time | retainer | overage | included | recurring | fixed | charge
+  lineType       String  @default("time")
 
   invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
 
   @@index([invoiceId])
+  @@index([contractLineId])
 }
 
 model XeroConnection {
