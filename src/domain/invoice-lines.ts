@@ -6,12 +6,24 @@
 export const GST_RATE = 0.15;
 export const DEFAULT_HOURLY_RATE = 150;
 
+export interface PricingContractLine {
+  name: string;
+  description?: string | null;
+  quantity: number;
+  unitPrice: number;
+  lineTotal: number;
+  isActive?: boolean;
+}
+
 export interface PricingContract {
   contractType: string;
   retainerAmount: number | null;
   monthlyMinutes: number | null;
+  includedSupportMinutes?: number | null;
   overageHourlyRate: number | null;
   rateCard?: { lines: { workTypeId: string; hourlyRate: number }[] } | null;
+  /** BMS-style recurring / fixed product lines */
+  lines?: PricingContractLine[] | null;
 }
 
 export interface PricingEntry {
@@ -51,11 +63,29 @@ export function buildInvoiceLines(
     });
   }
 
+  // Recurring product lines (domains, hosted server, M365, etc.)
+  if (
+    includeRetainer &&
+    (contract.contractType === "recurring_services" || contract.contractType === "fixed_price") &&
+    contract.lines?.length
+  ) {
+    for (const line of contract.lines.filter((l) => l.isActive !== false)) {
+      lines.push({
+        description: `${line.name}${line.description ? ` — ${line.description}` : ""} (${periodLabel})`,
+        quantity: line.quantity,
+        unitAmount: line.unitPrice,
+        lineTotal: line.lineTotal || round2(line.quantity * line.unitPrice),
+        lineType: contract.contractType === "fixed_price" ? "fixed" : "recurring",
+      });
+    }
+  }
+
   const rateMap = new Map((contract.rateCard?.lines ?? []).map((l) => [l.workTypeId, l.hourlyRate]));
   const defaultRate = contract.overageHourlyRate ?? DEFAULT_HOURLY_RATE;
 
   const approvedBillable = entries.filter((e) => e.isBillable && e.status === "approved");
   const totalMinutes = approvedBillable.reduce((s, e) => s + e.durationMinutes, 0);
+  const supportAllowance = contract.includedSupportMinutes ?? contract.monthlyMinutes;
 
   if (contract.contractType === "block_hours") {
     const allowance = contract.monthlyMinutes ?? 0;
@@ -97,8 +127,8 @@ export function buildInvoiceLines(
         lineType: "time",
       });
     }
-  } else if (contract.contractType === "retainer" && contract.monthlyMinutes != null) {
-    const overageMinutes = Math.max(0, totalMinutes - contract.monthlyMinutes);
+  } else if (contract.contractType === "retainer" && supportAllowance != null) {
+    const overageMinutes = Math.max(0, totalMinutes - supportAllowance);
     if (overageMinutes > 0) {
       const hours = overageMinutes / 60;
       lines.push({
@@ -109,6 +139,16 @@ export function buildInvoiceLines(
         lineType: "overage",
       });
     }
+  } else if (contract.contractType === "recurring_services" && supportAllowance != null && totalMinutes > supportAllowance) {
+    const overageMinutes = totalMinutes - supportAllowance;
+    const hours = overageMinutes / 60;
+    lines.push({
+      description: `Support overage beyond included ${supportAllowance}m (${overageMinutes}m)`,
+      quantity: round2(hours),
+      unitAmount: defaultRate,
+      lineTotal: round2(hours * defaultRate),
+      lineType: "overage",
+    });
   }
 
   if (lines.length === 0) {

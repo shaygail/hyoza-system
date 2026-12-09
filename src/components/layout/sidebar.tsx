@@ -38,7 +38,7 @@ const sections: { title?: string; items: NavItem[] }[] = [
   {
     title: "Service",
     items: [
-      { href: "/app/customers", label: "Customers", icon: Users, permission: "customers.view" },
+      { href: "/app/crm", label: "CRM", icon: Users, permission: "customers.view" },
       { href: "/app/assets", label: "Assets", icon: Server, permission: SERVICE },
       { href: "/app/knowledge", label: "Knowledge base", icon: BookOpen, permission: SERVICE },
     ],
@@ -63,6 +63,9 @@ const sections: { title?: string; items: NavItem[] }[] = [
 
 function isActive(pathname: string, href: string, exact?: boolean) {
   if (exact) return pathname === href;
+  if (href === "/app/crm") {
+    return pathname.startsWith("/app/crm") || pathname.startsWith("/app/customers");
+  }
   return pathname.startsWith(href);
 }
 

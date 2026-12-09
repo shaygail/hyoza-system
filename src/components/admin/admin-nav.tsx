@@ -15,6 +15,7 @@ const tabs = [
   { href: "/app/admin/roles", label: "CRM Access" },
   { href: "/app/admin/security", label: "Security" },
   { href: "/app/admin/contracts", label: "Contracts" },
+  { href: "/app/admin/bms-import", label: "BMS Import" },
   { href: "/app/admin/billing", label: "Billing" },
   { href: "/app/admin/xero", label: "Xero" },
   { href: "/app/admin/email", label: "Email" },

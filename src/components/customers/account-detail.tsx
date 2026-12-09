@@ -150,7 +150,10 @@ export function AccountDetailClient({
     <div className="space-y-6">
       <PageHeader
         title={account.name}
-        breadcrumbs={[{ label: "Customers", href: "/app/customers" }]}
+        breadcrumbs={[
+          { label: "CRM", href: "/app/crm" },
+          { label: "Accounts", href: "/app/crm/accounts" },
+        ]}
         description={
           <>
             {account.accountCode && `Account ${account.accountCode} · `}
